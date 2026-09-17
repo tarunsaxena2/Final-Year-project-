@@ -14,39 +14,47 @@ Layout used (matches the paper's description):
   pixel (0,0)  -> R channel stores the message length (<= 255 chars)
   pixel (i+1)  -> R channel stores encrypt(ord(message[i]))
 """
+import random
+
 import numpy as np
 from PIL import Image
 from sympy import isprime
 
 from rsa_utils import encrypt_int, decrypt_int
 
+# Minimum n so every printable-ASCII character (codes 0-127) fits in the
+# Red channel after encryption. Below this, common text would randomly
+# fail depending on which small key got picked.
+_MIN_N_FOR_ASCII = 128
+
 
 def generate_small_keypair(max_n=256):
     """
-    Find small primes p, q such that n = p*q < max_n, maximizing n so
-    the widest possible character set fits in a single Red-channel byte.
+    Pick a *random* small (p, q) pair with n = p*q in [_MIN_N_FOR_ASCII, max_n),
+    and a random valid public exponent e.
+
+    Previously this deterministically picked the single (p, q) pair that
+    maximized n -- every run produced the exact same key, which is a poor
+    stand-in for "generate a key pair" even for a deliberately weak,
+    paper-faithful demo. Randomizing the choice keeps the same n < 256
+    constraint (Red channel = 1 byte) while actually varying per run.
     """
     primes = [p for p in range(2, 40) if isprime(p)]
-    best = None
-    for p in primes:
-        for q in primes:
-            if p != q:
-                n = p * q
-                if n < max_n and (best is None or n > best[0]):
-                    best = (n, p, q)
-    if best is None:
-        raise ValueError("Could not find suitable small prime pair.")
+    candidates = [
+        (p * q, p, q)
+        for p in primes for q in primes
+        if p != q and _MIN_N_FOR_ASCII <= p * q < max_n
+    ]
+    if not candidates:
+        raise ValueError("Could not find a suitable small prime pair.")
 
-    n, p, q = best
+    n, p, q = random.choice(candidates)
     phi = (p - 1) * (q - 1)
 
-    e = None
-    for cand in range(3, phi):
-        if isprime(cand) and phi % cand != 0:
-            e = cand
-            break
-    if e is None:
+    e_candidates = [c for c in range(3, phi) if isprime(c) and phi % c != 0]
+    if not e_candidates:
         raise ValueError("Could not find a valid public exponent e.")
+    e = random.choice(e_candidates)
 
     d = pow(e, -1, phi)
     return (e, n), (d, n)
