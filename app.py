@@ -14,6 +14,7 @@ Three tabs:
 """
 import io
 import os
+import uuid
 
 import numpy as np
 import streamlit as st
@@ -27,7 +28,13 @@ from metrics import calculate_mse, calculate_psnr
 
 st.set_page_config(page_title="Image Steganography Dashboard", page_icon="🖼️", layout="wide")
 
-TMP_DIR = "streamlit_tmp"
+# Each browser session gets its own temp subfolder. Without this, every
+# user's uploads/results would land in the same fixed filenames
+# (streamlit_tmp/cover.png etc.) and overwrite each other if the app is
+# ever shared with more than one person at a time.
+if "session_id" not in st.session_state:
+    st.session_state.session_id = uuid.uuid4().hex[:12]
+TMP_DIR = os.path.join("streamlit_tmp", st.session_state.session_id)
 os.makedirs(TMP_DIR, exist_ok=True)
 
 TECHNIQUES = ["LSB", "R-Channel + small RSA (paper's method)", "RSA (secure) + LSB"]
@@ -222,12 +229,15 @@ with tab_compare:
             results = {}
 
             with st.spinner("Running LSB..."):
-                p = os.path.join(TMP_DIR, "compare_lsb.png")
-                embed_lsb(cover_path, msg_main, p)
-                out = extract_lsb(p)
-                stego = Image.open(p).convert("RGB")
-                mse = calculate_mse(cover_img, stego)
-                results["LSB"] = (stego, mse, calculate_psnr(mse), out == msg_main)
+                try:
+                    p = os.path.join(TMP_DIR, "compare_lsb.png")
+                    embed_lsb(cover_path, msg_main, p)
+                    out = extract_lsb(p)
+                    stego = Image.open(p).convert("RGB")
+                    mse = calculate_mse(cover_img, stego)
+                    results["LSB"] = (stego, mse, calculate_psnr(mse), out == msg_main)
+                except ValueError as e:
+                    st.warning(f"LSB technique skipped: {e}")
 
             with st.spinner("Running R-Channel + small RSA..."):
                 try:
@@ -242,13 +252,20 @@ with tab_compare:
                     st.warning(f"R-Channel technique skipped: {e}")
 
             with st.spinner("Running RSA (secure) + LSB..."):
-                p = os.path.join(TMP_DIR, "compare_rl.png")
-                pub, priv = generate_keypair(bits=128)
-                rsa_lsb_embed(cover_path, msg_main, p, pub)
-                out = rsa_lsb_extract(p, priv)
-                stego = Image.open(p).convert("RGB")
-                mse = calculate_mse(cover_img, stego)
-                results["RSA + LSB"] = (stego, mse, calculate_psnr(mse), out == msg_main)
+                try:
+                    p = os.path.join(TMP_DIR, "compare_rl.png")
+                    pub, priv = generate_keypair(bits=128)
+                    rsa_lsb_embed(cover_path, msg_main, p, pub)
+                    out = rsa_lsb_extract(p, priv)
+                    stego = Image.open(p).convert("RGB")
+                    mse = calculate_mse(cover_img, stego)
+                    results["RSA + LSB"] = (stego, mse, calculate_psnr(mse), out == msg_main)
+                except ValueError as e:
+                    st.warning(f"RSA + LSB technique skipped: {e}")
+
+            if not results:
+                st.error("None of the techniques could run -- try a larger cover image or a shorter message.")
+                st.stop()
 
             st.success("Comparison complete.")
 
