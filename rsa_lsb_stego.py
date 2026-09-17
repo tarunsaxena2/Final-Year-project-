@@ -29,6 +29,11 @@ def rsa_lsb_extract(image_path, priv):
     """Extract the hidden hex ciphertext via LSB, then RSA-decrypt it."""
     hex_width = _hex_width(priv[1])
     hex_str = extract_lsb(image_path)
+    if len(hex_str) % hex_width != 0:
+        raise ValueError(
+            "Extracted data is not a whole number of ciphertext blocks -- "
+            "wrong private key, wrong image, or corrupted stego image."
+        )
     n_chunks = len(hex_str) // hex_width
     cipher_ints = [
         int(hex_str[i * hex_width:(i + 1) * hex_width], 16)

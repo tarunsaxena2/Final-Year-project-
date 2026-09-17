@@ -53,6 +53,9 @@ def generate_small_keypair(max_n=256):
 
 
 def embed_r_channel(image_path, secret_text, output_path, pub):
+    from lsb_stego import _check_lossless_target
+    _check_lossless_target(output_path)
+
     e, n = pub
     if len(secret_text) > 255:
         raise ValueError("Message must be <= 255 characters (paper's own limit).")
@@ -87,5 +90,10 @@ def extract_r_channel(image_path, priv):
     flat = arr.reshape(-1, 3)
 
     length = int(flat[0, 0])
+    if length + 1 > flat.shape[0]:
+        raise ValueError(
+            "Corrupted stego image or wrong image: declared message length "
+            "exceeds the number of pixels available."
+        )
     cipher_vals = flat[1:length + 1, 0]
     return ''.join(chr(decrypt_int(int(c), priv)) for c in cipher_vals)

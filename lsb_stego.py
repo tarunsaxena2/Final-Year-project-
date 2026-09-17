@@ -2,32 +2,57 @@
 Least Significant Bit (LSB) steganography — Section III.A of the paper.
 
 Embeds a secret text message into the LSB of each RGB channel of every
-pixel, one bit at a time, in row-major pixel order. A 16-bit delimiter
-marks the end of the hidden message so extraction knows where to stop.
+pixel, one bit at a time, in row-major pixel order.
 
-Optimized with NumPy: embedding/extraction work on the whole pixel
-array in vectorized operations instead of per-pixel Python loops, and
-delimiter search uses a single C-level string scan instead of an
-endswith() check on every bit (which was O(n^2) for large messages).
+Wire format: [32-bit header = message length in bytes][UTF-8 payload].
+A length-prefix header is used instead of an end-of-message delimiter
+because a delimiter can, in principle, occur inside the message data
+itself (a real risk once we hide arbitrary bytes such as RSA
+ciphertext hex), silently truncating the extracted message. The
+header removes that risk entirely and lets extraction read back
+exactly the bits it needs -- nothing more.
+
+Text is UTF-8 encoded before embedding, so Hindi/Devanagari and any
+other Unicode text round-trips correctly (a raw ord(char) approach
+breaks for any character above code point 255).
 """
+import os
 import numpy as np
 from PIL import Image
 
-DELIMITER = '1111111111111110'  # 16-bit end-of-message marker
-_DELIM_LEN = len(DELIMITER)
+HEADER_BITS = 32  # bits used to store the message's byte-length
+_LOSSY_EXTENSIONS = {'.jpg', '.jpeg'}
+
+
+def _check_lossless_target(path):
+    """Saving to a lossy format (e.g. JPEG) re-compresses pixels and
+    destroys the hidden LSB data. The paper itself notes lossless
+    formats are required for steganography -- enforce that here."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in _LOSSY_EXTENSIONS:
+        raise ValueError(
+            f"Output format '{ext}' uses lossy compression and will destroy "
+            "the hidden data on save. Use a lossless format instead, e.g. "
+            ".png, .bmp, or .tiff."
+        )
 
 
 def _text_to_bits(text):
-    return ''.join(format(ord(c), '08b') for c in text) + DELIMITER
+    data = text.encode('utf-8')
+    header = format(len(data), f'0{HEADER_BITS}b')
+    payload = ''.join(format(b, '08b') for b in data)
+    return header + payload
 
 
-def _bits_to_text(bits):
+def _bits_to_bytes(bits):
     n = len(bits) - (len(bits) % 8)
-    return ''.join(chr(int(bits[i:i + 8], 2)) for i in range(0, n, 8))
+    return bytes(int(bits[i:i + 8], 2) for i in range(0, n, 8))
 
 
 def embed_lsb(image_path, secret_text, output_path):
     """Hide secret_text inside image_path's pixel LSBs, save to output_path."""
+    _check_lossless_target(output_path)
+
     img = Image.open(image_path).convert('RGB')
     arr = np.array(img)  # (H, W, 3) uint8, contiguous
     flat = arr.reshape(-1)  # view, not a copy
@@ -35,13 +60,12 @@ def embed_lsb(image_path, secret_text, output_path):
     bits = _text_to_bits(secret_text)
     n_bits = len(bits)
     if n_bits > flat.size:
+        max_bytes = (flat.size - HEADER_BITS) // 8
         raise ValueError(
-            f"Message too long for this image. Max ~{flat.size // 8} chars, "
-            f"got {len(secret_text)}."
+            f"Message too long for this image. Max ~{max_bytes} bytes "
+            f"of UTF-8 text, got {len(secret_text.encode('utf-8'))}."
         )
 
-    # Vectorized: turn the bit-string into a 0/1 uint8 array in one shot,
-    # then clear the LSB of the first n_bits values and OR the bits in.
     bit_arr = np.frombuffer(bits.encode('ascii'), dtype=np.uint8) - ord('0')
     flat[:n_bits] = (flat[:n_bits] & 0xFE) | bit_arr
 
@@ -51,29 +75,27 @@ def embed_lsb(image_path, secret_text, output_path):
 
 
 def extract_lsb(image_path):
-    """Recover the hidden text message from a stego image.
-
-    Scans in exponentially growing chunks (vectorized per chunk with
-    NumPy) so short messages hidden in large images are found almost
-    immediately, without ever converting the whole image to bits."""
+    """Recover the hidden text message from a stego image."""
     img = Image.open(image_path).convert('RGB')
     arr = np.array(img)
     flat = arr.reshape(-1)
-    total = flat.size
 
-    bits = ''
-    scanned = 0
-    chunk = 4096
-    while scanned < total:
-        take = min(chunk, total - scanned)
-        segment = (flat[scanned:scanned + take] & 1).astype(np.uint8)
-        bits += segment.astype('S1').tobytes().decode('ascii')
+    if flat.size < HEADER_BITS:
+        raise ValueError("Image too small to contain a valid message header.")
 
-        end = bits.find(DELIMITER)
-        if end != -1:
-            return _bits_to_text(bits[:end])
+    header_bits = (flat[:HEADER_BITS] & 1).astype(np.uint8)
+    header_str = header_bits.astype('S1').tobytes().decode('ascii')
+    n_bytes = int(header_str, 2)
+    payload_bits_needed = n_bytes * 8
 
-        scanned += take
-        chunk *= 2  # grow the window so total work stays ~O(message size)
+    if HEADER_BITS + payload_bits_needed > flat.size:
+        raise ValueError(
+            "Corrupted stego image or wrong key/image: the declared message "
+            "length exceeds this image's capacity."
+        )
 
-    return _bits_to_text(bits)
+    payload = flat[HEADER_BITS:HEADER_BITS + payload_bits_needed]
+    payload_bits = (payload & 1).astype(np.uint8)
+    bits_str = payload_bits.astype('S1').tobytes().decode('ascii')
+    data = _bits_to_bytes(bits_str)
+    return data.decode('utf-8', errors='replace')
