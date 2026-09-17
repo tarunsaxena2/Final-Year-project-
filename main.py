@@ -15,11 +15,15 @@ from metrics import calculate_mse, calculate_psnr
 
 
 def create_test_image(path, size=(256, 256)):
-    """Generate a synthetic RGB test image (no external/copyrighted images needed)."""
-    arr = np.zeros((size[1], size[0], 3), dtype=np.uint8)
-    for y in range(size[1]):
-        for x in range(size[0]):
-            arr[y, x] = (x % 256, y % 256, (x + y) % 256)
+    """Generate a synthetic RGB test image (no external/copyrighted images needed).
+    Fully vectorized with NumPy broadcasting -- no per-pixel Python loop."""
+    w, h = size
+    x = np.arange(w, dtype=np.uint16)
+    y = np.arange(h, dtype=np.uint16)
+    r = np.tile(x % 256, (h, 1)).astype(np.uint8)
+    g = np.tile((y % 256).reshape(-1, 1), (1, w)).astype(np.uint8)
+    b = ((x[np.newaxis, :] + y[:, np.newaxis]) % 256).astype(np.uint8)
+    arr = np.stack([r, g, b], axis=-1)
     img = Image.fromarray(arr, 'RGB')
     img.save(path)
     return img

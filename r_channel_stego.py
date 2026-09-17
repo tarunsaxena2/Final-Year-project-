@@ -14,6 +14,7 @@ Layout used (matches the paper's description):
   pixel (0,0)  -> R channel stores the message length (<= 255 chars)
   pixel (i+1)  -> R channel stores encrypt(ord(message[i]))
 """
+import numpy as np
 from PIL import Image
 from sympy import isprime
 
@@ -64,32 +65,27 @@ def embed_r_channel(image_path, secret_text, output_path, pub):
             )
 
     img = Image.open(image_path).convert('RGB')
-    pixels = list(img.getdata())
-    if len(pixels) < len(secret_text) + 1:
+    arr = np.array(img)  # (H, W, 3) uint8
+    flat = arr.reshape(-1, 3)  # view: (num_pixels, 3)
+    if flat.shape[0] < len(secret_text) + 1:
         raise ValueError("Image too small to hold this message.")
 
-    new_pixels = list(pixels)
-    _, g0, b0 = new_pixels[0]
-    new_pixels[0] = (len(secret_text), g0, b0)
+    # Only touch the Red channel of the pixels actually used — no need
+    # to materialize or copy every pixel in the image like getdata() did.
+    flat[0, 0] = len(secret_text)
+    cipher_vals = [encrypt_int(ord(ch), pub) for ch in secret_text]
+    flat[1:len(secret_text) + 1, 0] = cipher_vals
 
-    for i, ch in enumerate(secret_text):
-        cipher_val = encrypt_int(ord(ch), pub)
-        _, g, b = new_pixels[i + 1]
-        new_pixels[i + 1] = (cipher_val, g, b)
-
-    stego_img = Image.new('RGB', img.size)
-    stego_img.putdata(new_pixels)
+    stego_img = Image.fromarray(arr, 'RGB')
     stego_img.save(output_path)
     return stego_img
 
 
 def extract_r_channel(image_path, priv):
     img = Image.open(image_path).convert('RGB')
-    pixels = list(img.getdata())
-    length = pixels[0][0]
-    chars = []
-    for i in range(length):
-        cipher_val = pixels[i + 1][0]
-        m = decrypt_int(cipher_val, priv)
-        chars.append(chr(m))
-    return ''.join(chars)
+    arr = np.array(img)
+    flat = arr.reshape(-1, 3)
+
+    length = int(flat[0, 0])
+    cipher_vals = flat[1:length + 1, 0]
+    return ''.join(chr(decrypt_int(int(c), priv)) for c in cipher_vals)

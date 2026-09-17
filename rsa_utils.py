@@ -11,16 +11,15 @@ paper. Follows the same 9-step procedure described there:
   8. Encrypt: C = M^e mod n
   9. Decrypt: M = C^d mod n
 """
-import random
-from sympy import isprime, nextprime, mod_inverse
+from sympy import randprime, nextprime, mod_inverse
 
 
 def generate_prime(bits):
-    """Generate a random prime with the given bit length."""
-    while True:
-        candidate = random.getrandbits(bits) | (1 << (bits - 1)) | 1
-        if isprime(candidate):
-            return candidate
+    """Generate a random prime with the given bit length using sympy's
+    randprime, which is faster than a manual random-guess-and-check loop."""
+    low = 1 << (bits - 1)
+    high = (1 << bits) - 1
+    return randprime(low, high)
 
 
 def generate_keypair(bits=256):
