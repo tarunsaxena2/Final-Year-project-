@@ -37,6 +37,129 @@ if "session_id" not in st.session_state:
 TMP_DIR = os.path.join("streamlit_tmp", st.session_state.session_id)
 os.makedirs(TMP_DIR, exist_ok=True)
 
+# ---------------------------------------------------------------------
+# Visual identity -- shared with the project's PDF roadmap & results
+# dashboard: violet/pink/amber gradient brand, RGB-channel accent
+# colors mapped to the three techniques (red = R-Channel, green = LSB,
+# blue = RSA+LSB) so results read consistently across every deliverable.
+# ---------------------------------------------------------------------
+TECH_COLORS = {
+    "LSB": "#10b981",
+    "R-Channel + RSA": "#ef4444",
+    "RSA + LSB": "#3b82f6",
+}
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap');
+
+html, body, [class*="css"]  { font-family: 'Inter', sans-serif; }
+h1, h2, h3 { font-family: 'Poppins', sans-serif !important; }
+code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', monospace !important; }
+
+.stApp { background: #f5f6fb; }
+
+/* Gradient hero banner */
+.hero-banner {
+    background: linear-gradient(120deg, #7c3aed 0%, #d6409f 55%, #f59e0b 100%);
+    border-radius: 18px;
+    padding: 30px 34px;
+    margin-bottom: 22px;
+    color: white;
+    box-shadow: 0 8px 24px rgba(124, 58, 237, 0.25);
+}
+.hero-banner h1 {
+    margin: 0 0 6px 0;
+    font-size: 30px;
+    font-weight: 800;
+    color: white !important;
+}
+.hero-banner p {
+    margin: 0;
+    opacity: 0.92;
+    font-size: 14.5px;
+    max-width: 62ch;
+    line-height: 1.5;
+}
+.hero-tag {
+    display: inline-block;
+    background: rgba(255,255,255,0.22);
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    margin-bottom: 12px;
+}
+
+/* Tabs -- pill style */
+.stTabs [data-baseweb="tab-list"] { gap: 6px; }
+.stTabs [data-baseweb="tab"] {
+    background: white;
+    border-radius: 999px !important;
+    padding: 8px 20px;
+    border: 1px solid #e5e7eb;
+    font-weight: 600;
+    color: #4b5563;
+}
+.stTabs [aria-selected="true"] {
+    background: linear-gradient(120deg, #7c3aed, #d6409f) !important;
+    color: white !important;
+    border: none !important;
+}
+
+/* Buttons */
+.stButton > button {
+    background: linear-gradient(120deg, #7c3aed, #d6409f);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    font-weight: 600;
+    padding: 0.55rem 1.4rem;
+    box-shadow: 0 4px 12px rgba(124, 58, 237, 0.25);
+    transition: transform 0.12s ease;
+}
+.stButton > button:hover { transform: translateY(-1px); filter: brightness(1.05); }
+
+/* Metric cards */
+[data-testid="stMetric"] {
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 14px 18px;
+    box-shadow: 0 2px 8px rgba(17, 17, 26, 0.05);
+}
+[data-testid="stMetricValue"] { color: #7c3aed; font-weight: 700; }
+
+/* File uploader / text inputs */
+[data-testid="stFileUploader"], .stTextArea textarea, .stTextInput input {
+    border-radius: 12px !important;
+}
+[data-testid="stFileUploader"] {
+    background: white;
+    border: 1.5px dashed #c4b5fd;
+    padding: 6px;
+}
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+    background: #ffffff;
+    border-right: 1px solid #e5e7eb;
+}
+
+/* Section subheaders get a small gradient underline */
+h3 { position: relative; padding-bottom: 8px; }
+h3::after {
+    content: "";
+    position: absolute;
+    left: 0; bottom: 0;
+    width: 46px; height: 3px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #7c3aed, #f59e0b);
+}
+</style>
+""", unsafe_allow_html=True)
+
 TECHNIQUES = ["LSB", "R-Channel + small RSA (paper's method)", "RSA (secure) + LSB"]
 
 
@@ -56,11 +179,15 @@ def save_temp(img, name):
 st.session_state.setdefault("small_keys", None)
 st.session_state.setdefault("rsa_keys", None)
 
-st.title("🖼️ Image Steganography Dashboard")
-st.caption(
-    "Implements *Data Hiding using Image Steganography* — Srivastava, Dixit, "
-    "Srivastava (ISCON 2023): LSB substitution and RSA + R-Color Channel encoding."
-)
+st.markdown("""
+<div class="hero-banner">
+    <div class="hero-tag">SRIVASTAVA ET AL. · ISCON 2023</div>
+    <h1>🖼️ Image Steganography Dashboard</h1>
+    <p>Hide and recover secret text inside images using LSB substitution, R-Color
+    Channel encoding, and RSA encryption — implemented from
+    <em>Data Hiding using Image Steganography</em>.</p>
+</div>
+""", unsafe_allow_html=True)
 
 tab_hide, tab_extract, tab_compare = st.tabs(
     ["🔐 Hide a Message", "🔓 Extract a Message", "📊 Compare All Techniques"]
@@ -274,27 +401,66 @@ with tab_compare:
             for i, (name, (stego, mse, psnr, match)) in enumerate(results.items()):
                 cols[i + 1].image(stego, caption=name, use_container_width=True)
 
-            st.markdown("#### Performance comparison")
-            table_rows = [
-                {
-                    "Technique": name,
-                    "MSE": f"{mse:.6f}",
-                    "PSNR (dB)": f"{psnr:.4f}",
-                    "Match": "✅" if match else "❌",
-                }
-                for name, (stego, mse, psnr, match) in results.items()
-            ]
-            st.table(table_rows)
+            st.markdown("#### 📋 Performance comparison")
+            rows_html = ""
+            for name, (stego, mse, psnr, match) in results.items():
+                color = TECH_COLORS.get(name, "#7c3aed")
+                badge = "✅ Match" if match else "❌ Mismatch"
+                rows_html += f"""
+                <tr>
+                    <td style="padding:10px 14px;border-bottom:1px solid #eee;">
+                        <span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:{color};margin-right:8px;"></span>{name}
+                    </td>
+                    <td style="padding:10px 14px;border-bottom:1px solid #eee;font-family:'JetBrains Mono',monospace;">{mse:.6f}</td>
+                    <td style="padding:10px 14px;border-bottom:1px solid #eee;font-family:'JetBrains Mono',monospace;">{psnr:.4f} dB</td>
+                    <td style="padding:10px 14px;border-bottom:1px solid #eee;color:{'#10b981' if match else '#ef4444'};font-weight:600;">{badge}</td>
+                </tr>"""
+            st.markdown(f"""
+            <div style="background:white;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 2px 8px rgba(17,17,26,0.05);">
+                <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+                    <thead>
+                        <tr style="background:#faf5ff;">
+                            <th style="text-align:left;padding:10px 14px;font-size:11px;color:#7c3aed;">TECHNIQUE</th>
+                            <th style="text-align:left;padding:10px 14px;font-size:11px;color:#7c3aed;">MSE</th>
+                            <th style="text-align:left;padding:10px 14px;font-size:11px;color:#7c3aed;">PSNR</th>
+                            <th style="text-align:left;padding:10px 14px;font-size:11px;color:#7c3aed;">EXTRACTION</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows_html}</tbody>
+                </table>
+            </div>
+            """, unsafe_allow_html=True)
 
-            st.markdown("#### PSNR comparison")
-            st.bar_chart({name: psnr for name, (_, _, psnr, _) in results.items()})
+            st.markdown("#### 📊 PSNR comparison")
+            max_psnr = max(psnr for _, (_, _, psnr, _) in results.items()) or 1
+            bars_html = ""
+            for name, (_, _, psnr, _) in results.items():
+                color = TECH_COLORS.get(name, "#7c3aed")
+                pct = round(psnr / max_psnr * 100, 1)
+                bars_html += f"""
+                <div style="margin-bottom:14px;">
+                    <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px;">
+                        <span>{name}</span>
+                        <span style="font-family:'JetBrains Mono',monospace;color:#6b7280;">{psnr:.2f} dB</span>
+                    </div>
+                    <div style="background:#f0f0f5;border-radius:5px;height:10px;overflow:hidden;">
+                        <div style="width:{pct}%;height:100%;border-radius:5px;background:{color};"></div>
+                    </div>
+                </div>"""
+            st.markdown(f"""
+            <div style="background:white;border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(17,17,26,0.05);">
+                {bars_html}
+            </div>
+            """, unsafe_allow_html=True)
 
 st.sidebar.header("About")
-st.sidebar.markdown(
-    "- **LSB** — hides bits in the least significant bit of each pixel channel\n"
-    "- **R-Channel + small RSA** — the paper's original method (Sec. III.B.1)\n"
-    "- **RSA (secure) + LSB** — real RSA encryption combined with LSB (improved)"
-)
+st.sidebar.markdown(f"""
+<div style="font-size:13.5px;line-height:1.8;">
+<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:{TECH_COLORS['LSB']};margin-right:8px;"></span><b>LSB</b> — hides bits in the least significant bit of each pixel channel<br>
+<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:{TECH_COLORS['R-Channel + RSA']};margin-right:8px;"></span><b>R-Channel + small RSA</b> — the paper's original method (Sec. III.B.1)<br>
+<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:{TECH_COLORS['RSA + LSB']};margin-right:8px;"></span><b>RSA (secure) + LSB</b> — real RSA encryption combined with LSB (improved)
+</div>
+""", unsafe_allow_html=True)
 st.sidebar.markdown("---")
 st.sidebar.caption(
     "Keys generated in this dashboard live only for the current browser session "
