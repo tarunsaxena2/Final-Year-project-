@@ -56,5 +56,23 @@ def encrypt_text(text, pub):
 
 
 def decrypt_text(cipher_list, priv):
-    """Decrypt a list of cipher integers back into text."""
-    return ''.join(chr(decrypt_int(c, priv)) for c in cipher_list)
+    """Decrypt a list of cipher integers back into text.
+
+    With the wrong private key, M = C^d mod n lands on an essentially
+    random value in [0, n-1]. Since n can be far larger than the valid
+    Unicode range (0x10FFFF), chr(M) can raise an OverflowError/
+    ValueError with a cryptic low-level message. Surface a clear one
+    instead so a wrong-key mistake is obvious rather than a stack trace.
+    """
+    chars = []
+    for c in cipher_list:
+        m = decrypt_int(c, priv)
+        try:
+            chars.append(chr(m))
+        except (ValueError, OverflowError):
+            raise ValueError(
+                "Decryption produced an invalid character -- this almost "
+                "always means the wrong private key (or corrupted "
+                "ciphertext) was used."
+            )
+    return ''.join(chars)
