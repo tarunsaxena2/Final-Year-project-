@@ -24,7 +24,8 @@ from lsb_stego import embed_lsb, extract_lsb
 from r_channel_stego import generate_small_keypair, embed_r_channel, extract_r_channel
 from rsa_lsb_stego import rsa_lsb_embed, rsa_lsb_extract
 from rsa_utils import generate_keypair
-from metrics import calculate_mse, calculate_psnr
+from metrics import calculate_mse, calculate_psnr, calculate_capacity
+from pixel_analysis import plot_lsb_effect, plot_channel_effect
 
 st.set_page_config(page_title="Image Steganography Dashboard", page_icon="🖼️", layout="wide")
 
@@ -451,6 +452,27 @@ with tab_compare:
             <div style="background:white;border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(17,17,26,0.05);">{bars_html.strip()}
             </div>
             """, unsafe_allow_html=True)
+
+            st.markdown("#### 📦 Capacity (Section IV.C)")
+            cap = calculate_capacity(cover_img)
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Image size", f"{cover_img.size[0]}×{cover_img.size[1]}")
+            c2.metric("Bits per pixel", cap["bits_per_pixel"])
+            c3.metric("Max capacity", f"{cap['total_bytes']:,} bytes")
+
+            st.markdown("#### 🔬 Effect on pixel values (Fig. 5/6/8/9 style)")
+            plot_col1, plot_col2 = st.columns(2)
+            if "LSB" in results:
+                fig1 = plot_lsb_effect(cover_img, results["LSB"][0], os.path.join(TMP_DIR, "effect_lsb.png"))
+                plot_col1.image(fig1, caption="Effect of LSB Technique on Image", use_container_width=True)
+            if "R-Channel + RSA" in results:
+                fig2 = plot_channel_effect(cover_img, results["R-Channel + RSA"][0], os.path.join(TMP_DIR, "effect_rsa.png"))
+                plot_col2.image(fig2, caption="Effect of RSA Technique on Image", use_container_width=True)
+            st.caption(
+                "LSB points hug the diagonal (value changes by at most 1); R-Channel + RSA "
+                "points scatter further away, since the whole byte is replaced with a cipher "
+                "value -- visually matching the higher MSE seen above."
+            )
 
 st.sidebar.header("About")
 st.sidebar.markdown(f"""

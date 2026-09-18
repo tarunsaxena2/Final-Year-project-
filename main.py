@@ -11,7 +11,8 @@ from lsb_stego import embed_lsb, extract_lsb
 from r_channel_stego import generate_small_keypair, embed_r_channel, extract_r_channel
 from rsa_lsb_stego import rsa_lsb_embed, rsa_lsb_extract
 from rsa_utils import generate_keypair
-from metrics import calculate_mse, calculate_psnr
+from metrics import calculate_mse, calculate_psnr, calculate_capacity
+from pixel_analysis import plot_lsb_effect, plot_channel_effect
 
 
 def create_test_image(path, size=(256, 256)):
@@ -38,6 +39,16 @@ def main():
     secret_message = "Steganography secures secret data inside images."
     results = []
 
+    # ---------------- Capacity (Section IV.C) ----------------
+    cap = calculate_capacity(original_img)
+    print("=" * 70)
+    print("CAPACITY (Section IV.C)")
+    print("=" * 70)
+    print(f"Image size: {original_img.size[0]}x{original_img.size[1]} "
+          f"({cap['num_pixels']} pixels)")
+    print(f"Capacity: {cap['bits_per_pixel']} bits per pixel -> "
+          f"{cap['total_bits']} bits ({cap['total_bytes']} bytes) total\n")
+
     # ---------------- Technique 1: LSB ----------------
     print("=" * 70)
     print("TECHNIQUE 1: LSB STEGANOGRAPHY (Section III.A)")
@@ -54,6 +65,7 @@ def main():
     psnr_lsb = calculate_psnr(mse_lsb)
     print(f"MSE: {mse_lsb:.6f}   PSNR: {psnr_lsb:.4f} dB\n")
     results.append(("LSB", mse_lsb, psnr_lsb))
+    plot_lsb_effect(original_img, stego_lsb_img, 'outputs/effect_lsb.png')
 
     # ---------------- Technique 2: Naive R-Channel + RSA (paper's method) ----------------
     print("=" * 70)
@@ -75,6 +87,7 @@ def main():
     print(f"MSE: {mse_r:.6f}   PSNR: {psnr_r:.4f} dB")
     print("NOTE: n < 256 here is a real weakness of this method -- tiny keyspace.\n")
     results.append(("R-Channel + small RSA (paper)", mse_r, psnr_r))
+    plot_channel_effect(original_img, stego_r_img, 'outputs/effect_rsa.png')
 
     # ---------------- Technique 3: Secure RSA + LSB (improved) ----------------
     print("=" * 70)
@@ -101,6 +114,10 @@ def main():
     print(f"{'Technique':<32}{'MSE':<15}{'PSNR (dB)':<12}")
     for name, mse, psnr in results:
         print(f"{name:<32}{mse:<15.6f}{psnr:<12.4f}")
+
+    print("\nSaved pixel-value scatter plots (paper Fig. 5/6/8/9 style) to:")
+    print("  outputs/effect_lsb.png  -- Effect of LSB Technique on Image")
+    print("  outputs/effect_rsa.png  -- Effect of RSA Technique on Image")
 
 
 if __name__ == '__main__':
