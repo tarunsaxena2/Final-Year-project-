@@ -448,8 +448,7 @@ with tab_compare:
                     </div>
                 </div>"""
             st.markdown(f"""
-            <div style="background:white;border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(17,17,26,0.05);">
-                {bars_html}
+            <div style="background:white;border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(17,17,26,0.05);">{bars_html.strip()}
             </div>
             """, unsafe_allow_html=True)
 
