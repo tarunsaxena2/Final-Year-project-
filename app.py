@@ -3,20 +3,21 @@ Streamlit dashboard for the Image Steganography project
 (Srivastava, Dixit, Srivastava — ISCON 2023).
 
 Run with:
-    pip install streamlit pillow numpy sympy
+    pip install streamlit pillow numpy sympy scikit-image pandas
     streamlit run app.py
 
 Three tabs:
   1. Hide a Message   -- embed text into an uploaded image, download the result
   2. Extract a Message -- recover text from a stego image
   3. Compare All Techniques -- run LSB, R-Channel+RSA, and RSA+LSB side by side
-     on the same image and see MSE/PSNR for each
+     on the same image, view the 8-10 parameter comparison, and download the report
 """
 import io
 import os
 import uuid
 
 import numpy as np
+import pandas as pd
 import streamlit as st
 from PIL import Image
 
@@ -24,26 +25,28 @@ from lsb_stego import embed_lsb, extract_lsb
 from r_channel_stego import generate_small_keypair, embed_r_channel, extract_r_channel
 from rsa_lsb_stego import rsa_lsb_embed, rsa_lsb_extract
 from rsa_utils import generate_keypair
-from metrics import calculate_mse, calculate_psnr, calculate_capacity
+from metrics import (
+    calculate_mse,
+    calculate_psnr,
+    calculate_ssim,
+    calculate_mae,
+    calculate_entropy,
+    calculate_correlation,
+    calculate_npcr,
+    calculate_uaci,
+    calculate_chi_square,
+    calculate_capacity,
+    get_full_metrics_comparison,
+)
 from pixel_analysis import plot_lsb_effect, plot_channel_effect
 
 st.set_page_config(page_title="Image Steganography Dashboard", page_icon="🖼️", layout="wide")
 
-# Each browser session gets its own temp subfolder. Without this, every
-# user's uploads/results would land in the same fixed filenames
-# (streamlit_tmp/cover.png etc.) and overwrite each other if the app is
-# ever shared with more than one person at a time.
 if "session_id" not in st.session_state:
     st.session_state.session_id = uuid.uuid4().hex[:12]
 TMP_DIR = os.path.join("streamlit_tmp", st.session_state.session_id)
 os.makedirs(TMP_DIR, exist_ok=True)
 
-# ---------------------------------------------------------------------
-# Visual identity -- shared with the project's PDF roadmap & results
-# dashboard: violet/pink/amber gradient brand, RGB-channel accent
-# colors mapped to the three techniques (red = R-Channel, green = LSB,
-# blue = RSA+LSB) so results read consistently across every deliverable.
-# ---------------------------------------------------------------------
 TECH_COLORS = {
     "LSB": "#10b981",
     "R-Channel + RSA": "#ef4444",
@@ -60,7 +63,6 @@ code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', mo
 
 .stApp { background: #f5f6fb; }
 
-/* Gradient hero banner */
 .hero-banner {
     background: linear-gradient(120deg, #7c3aed 0%, #d6409f 55%, #f59e0b 100%);
     border-radius: 18px;
@@ -93,7 +95,6 @@ code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', mo
     margin-bottom: 12px;
 }
 
-/* Tabs -- pill style */
 .stTabs [data-baseweb="tab-list"] { gap: 6px; }
 .stTabs [data-baseweb="tab"] {
     background: white;
@@ -109,7 +110,6 @@ code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', mo
     border: none !important;
 }
 
-/* Buttons */
 .stButton > button {
     background: linear-gradient(120deg, #7c3aed, #d6409f);
     color: white;
@@ -122,7 +122,6 @@ code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', mo
 }
 .stButton > button:hover { transform: translateY(-1px); filter: brightness(1.05); }
 
-/* Metric cards */
 [data-testid="stMetric"] {
     background: white;
     border: 1px solid #e5e7eb;
@@ -132,7 +131,6 @@ code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', mo
 }
 [data-testid="stMetricValue"] { color: #7c3aed; font-weight: 700; }
 
-/* File uploader / text inputs */
 [data-testid="stFileUploader"], .stTextArea textarea, .stTextInput input {
     border-radius: 12px !important;
 }
@@ -142,13 +140,11 @@ code, .stCode, [data-testid="stMetricValue"] { font-family: 'JetBrains Mono', mo
     padding: 6px;
 }
 
-/* Sidebar */
 [data-testid="stSidebar"] {
     background: #ffffff;
     border-right: 1px solid #e5e7eb;
 }
 
-/* Section subheaders get a small gradient underline */
 h3 { position: relative; padding-bottom: 8px; }
 h3::after {
     content: "";
@@ -176,7 +172,6 @@ def save_temp(img, name):
     return path
 
 
-# ---- session state: keys generated during this browser session ----
 st.session_state.setdefault("small_keys", None)
 st.session_state.setdefault("rsa_keys", None)
 
@@ -268,6 +263,11 @@ with tab_hide:
                     file_name="stego_image.png",
                     mime="image/png",
                 )
+
+                st.markdown("#### Comprehensive Parameter Comparison (Before vs. After)")
+                detailed_metrics = get_full_metrics_comparison(cover_img, stego_img)
+                df_single = pd.DataFrame(detailed_metrics)
+                st.dataframe(df_single, use_container_width=True)
 
             except ValueError as e:
                 st.error(str(e))
@@ -402,7 +402,7 @@ with tab_compare:
             for i, (name, (stego, mse, psnr, match)) in enumerate(results.items()):
                 cols[i + 1].image(stego, caption=name, use_container_width=True)
 
-            st.markdown("#### 📋 Performance comparison")
+            st.markdown("#### 📋 Standard performance comparison")
             rows_html = ""
             for name, (stego, mse, psnr, match) in results.items():
                 color = TECH_COLORS.get(name, "#7c3aed")
@@ -431,6 +431,65 @@ with tab_compare:
                 </table>
             </div>
             """, unsafe_allow_html=True)
+
+            # ---------------- Detailed 8-10 Parameters Multi-Method Comparison ----------------
+            st.markdown("#### 🔬 Detailed 8–10 Parameters Multi-Technique Comparison")
+
+            cover_entropy = calculate_entropy(cover_img)
+            cover_corr = calculate_correlation(cover_img)
+            cover_chi = calculate_chi_square(cover_img)
+
+            comparison_records = [
+                {"Parameter": "PSNR (dB)", "Original (Cover)": "Infinity", "Ideal Stego Value": "> 40.0 dB"},
+                {"Parameter": "MSE", "Original (Cover)": "0.0000", "Ideal Stego Value": "< 5.0"},
+                {"Parameter": "SSIM", "Original (Cover)": "1.0000", "Ideal Stego Value": ">= 0.98"},
+                {"Parameter": "MAE", "Original (Cover)": "0.0000", "Ideal Stego Value": "< 1.0"},
+                {"Parameter": "Information Entropy (bpp)", "Original (Cover)": f"{cover_entropy:.4f}", "Ideal Stego Value": "~ Cover Entropy"},
+                {"Parameter": "Adjacent Correlation (r_xy)", "Original (Cover)": f"{cover_corr:.4f}", "Ideal Stego Value": "> 0.90"},
+                {"Parameter": "NPCR (%)", "Original (Cover)": "0.00%", "Ideal Stego Value": "< 5.0%"},
+                {"Parameter": "UACI (%)", "Original (Cover)": "0.00%", "Ideal Stego Value": "< 1.0%"},
+                {"Parameter": "Chi-Square (χ²)", "Original (Cover)": f"{cover_chi:.1f}", "Ideal Stego Value": "~ Cover χ²"}
+            ]
+
+            for name, (stego, mse_val, psnr_val, _) in results.items():
+                ssim_val = calculate_ssim(cover_img, stego)
+                mae_val = calculate_mae(cover_img, stego)
+                entropy_val = calculate_entropy(stego)
+                corr_val = calculate_correlation(stego)
+                npcr_val = calculate_npcr(cover_img, stego)
+                uaci_val = calculate_uaci(cover_img, stego)
+                chi_val = calculate_chi_square(stego)
+
+                values = [
+                    f"{psnr_val:.2f} dB",
+                    f"{mse_val:.4f}",
+                    f"{ssim_val:.4f}",
+                    f"{mae_val:.4f}",
+                    f"{entropy_val:.4f}",
+                    f"{corr_val:.4f}",
+                    f"{npcr_val:.2f}%",
+                    f"{uaci_val:.2f}%",
+                    f"{chi_val:.1f}"
+                ]
+
+                for record, val in zip(comparison_records, values):
+                    record[name] = val
+
+            df_comparison = pd.DataFrame(comparison_records)
+            st.dataframe(df_comparison, use_container_width=True)
+
+            csv_buffer = io.StringIO()
+            df_comparison.to_csv(csv_buffer, index=False)
+            csv_data = csv_buffer.getvalue().encode("utf-8")
+
+            col_dl1, col_dl2 = st.columns([1, 3])
+            with col_dl1:
+                st.download_button(
+                    label="📥 Download Parameters Report (CSV)",
+                    data=csv_data,
+                    file_name="steganography_parameters_comparison.csv",
+                    mime="text/csv",
+                )
 
             st.markdown("#### 📊 PSNR comparison")
             max_psnr = max(psnr for _, (_, _, psnr, _) in results.items()) or 1
